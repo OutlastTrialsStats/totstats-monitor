@@ -8,7 +8,7 @@ Chromium rather than a Python SVG library. Run it again after changing anything 
 Writes:
     assets/icon.ico               exe, installer, tray icon and window icons (16-256 px)
     assets/logo.png               512 px, window icon on Linux
-    installer/wizard-small.bmp    top-right image of the setup wizard
+    installer/img/*.bmp           setup wizard images, via tools/make_installer_images.py
     doc/banner.png                README header
     doc/social-preview.png        GitHub social preview, uploaded by hand in the repo settings
 """
@@ -21,14 +21,13 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import make_installer_images
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 BRAND = ROOT / "doc" / "branding"
 ICO_SIZES = [(16, 16), (20, 20), (24, 24), (32, 32), (40, 40), (48, 48), (64, 64), (128, 128), (256, 256)]
 LOGO_SIZE = 512
-WIZARD_SIZE = (138, 140)  # Inno Setup's largest WizardSmallImageFile size, it scales down itself.
-WIZARD_BACKGROUND = (255, 255, 255)
 CHROME_CANDIDATES = (
     r"%ProgramFiles%\Google\Chrome\Application\chrome.exe",
     r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe",
@@ -94,15 +93,6 @@ def save_icons(mark: Image.Image) -> None:
     mark.resize((LOGO_SIZE, LOGO_SIZE), Image.LANCZOS).save(ROOT / "assets" / "logo.png", optimize=True)
 
 
-def save_wizard_image(mark: Image.Image) -> None:
-    # Inno Setup wants a BMP without alpha, so flatten onto the wizard's white page.
-    side = min(WIZARD_SIZE)
-    small = mark.resize((side, side), Image.LANCZOS)
-    canvas = Image.new("RGB", WIZARD_SIZE, WIZARD_BACKGROUND)
-    canvas.paste(small, ((WIZARD_SIZE[0] - side) // 2, (WIZARD_SIZE[1] - side) // 2), small)
-    canvas.save(ROOT / "installer" / "wizard-small.bmp")
-
-
 def main() -> None:
     chrome = find_chrome()
     with tempfile.TemporaryDirectory() as temp:
@@ -112,11 +102,11 @@ def main() -> None:
         social = render(chrome, BRAND / "og.svg", 1200, 630, work)
 
     save_icons(mark)
-    save_wizard_image(mark)
+    make_installer_images.main()
     banner.convert("RGB").save(ROOT / "doc" / "banner.png", optimize=True)
     social.convert("RGB").save(ROOT / "doc" / "social-preview.png", optimize=True)
     print(
-        "written: assets/icon.ico, assets/logo.png, installer/wizard-small.bmp, "
+        "written: assets/icon.ico, assets/logo.png, installer/img/*.bmp, "
         "doc/banner.png, doc/social-preview.png"
     )
 
