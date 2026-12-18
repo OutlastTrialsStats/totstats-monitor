@@ -5,7 +5,9 @@ import contextlib
 import threading
 import time
 import tkinter as tk
+from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from totstats import APP_NAME, __version__
 from totstats.contribute.api import ContributeApi
@@ -20,14 +22,17 @@ from totstats.shared import autostart, paths, uninstaller
 from totstats.shared.api import api_base_override
 from totstats.shared.applog import AppLog
 from totstats.shared.game_process import GameProcessWatcher
-from totstats.shared.i18n import Locales
+from totstats.shared.i18n import AUTO, Locales
 from totstats.shared.log_tail import LogTailer
 from totstats.shared.profile_id import OwnProfileIdResolver
 from totstats.shared.settings import PresenceOptions, SettingsStore
 from totstats.shared.ui_queue import UiQueue
 from totstats.ui.artwork import Artwork
 from totstats.ui.console_window import ConsoleWindow
-from totstats.ui.presence_window import PresenceWindow
+from totstats.ui.main_window import GENERAL, MainWindow
+
+if TYPE_CHECKING:
+    from totstats.shared.single_instance import SingleInstance
 
 TAIL_INTERVAL = 0.25
 PROCESS_INTERVAL = 3.0
@@ -35,8 +40,9 @@ IDLE_INTERVAL = 1.0
 
 
 class App:
-    def __init__(self, args: argparse.Namespace) -> None:
+    def __init__(self, args: argparse.Namespace, instance: SingleInstance | None) -> None:
         self.args = args
+        self._instance = instance
         self._stop = threading.Event()
         self._uninstalling = False
 
@@ -110,7 +116,7 @@ class App:
         self._root.withdraw()
         self._root.tk.call("tk", "scaling", self._root.winfo_fpixels("1i") / 72.0)
         self._console = ConsoleWindow(self._root, self.log, lambda: self.tr)
-        self._presence_window = PresenceWindow(self._root, self)
+        self._main_window = MainWindow(self._root, self)
         self._tray = self._create_tray()
 
         self.contribute.start()
@@ -121,6 +127,10 @@ class App:
         watcher.start()
         if self._tray is not None:
             threading.Thread(target=self._run_tray, name="tray", daemon=True).start()
+        if self._instance is not None:
+            self._instance.listen(self.show_window)
+        if not self.args.silent:
+            self.show_window()
         if not self.args.dry_run:
             self.ui.post(self._ask_autostart)
 
@@ -133,11 +143,21 @@ class App:
         self.log.info("Shutting down")
         self._stop.set()
 
+    def show_window(self, tab: str = GENERAL) -> None:
+        self.ui.post(lambda: self._main_window.open(tab))
+
     def open_console(self) -> None:
         self._console.open()
 
-    def open_presence_settings(self) -> None:
-        self._presence_window.open()
+    def switches(self) -> tuple[tuple[str, Callable[[], bool], Callable[[], None]], ...]:
+        return (
+            ("tray.contribute", lambda: self.settings.features.contribute, self.toggle_contribute),
+            ("tray.presence", lambda: self.settings.features.presence, self.toggle_presence),
+            (autostart.LABEL_KEY, autostart.is_enabled, self.toggle_autostart),
+        )
+
+    def language_in_use(self) -> str:
+        return AUTO if self.settings.language == AUTO else self.tr.code
 
     def apply_presence_options(self, options: PresenceOptions) -> None:
         self.settings.presence = options
@@ -151,11 +171,8 @@ class App:
         self.tr = self.locales.translator(language)
         self._sync_presence()
         self.log.info(f"Language set to {self.tr.code}")
-        self._update_tray()
-        if self._presence_window.is_open:
-            # Rebuilt so its labels and preview follow the new language.
-            self._presence_window.close()
-            self._presence_window.open()
+        self._state_changed()
+        self._main_window.rebuild()
 
     def _sync_presence(self) -> None:
         self.presence.set_appearance(self.settings.presence, self.tr)
@@ -163,15 +180,14 @@ class App:
     def toggle_autostart(self) -> None:
         if self.args.dry_run:
             self.log.info("Dry run: autostart unchanged")
-            return
-        if autostart.is_enabled():
+        elif autostart.is_enabled():
             autostart.disable()
             self.log.info("Autostart disabled")
         elif autostart.enable():
             self.log.info("Autostart enabled")
         else:
             self.log.warning("Autostart entry could not be written")
-        self._update_tray()
+        self._state_changed()
 
     def toggle_contribute(self) -> None:
         enabled = not self.settings.features.contribute
@@ -179,7 +195,7 @@ class App:
         self.contribute.enabled = enabled
         self.store.save()
         self.log.info("Contributing enabled" if enabled else "Contributing paused")
-        self._update_tray()
+        self._state_changed()
 
     def toggle_presence(self) -> None:
         enabled = not self.settings.features.presence
@@ -189,7 +205,7 @@ class App:
         if enabled and self._catalog_sync is not None:
             self._catalog_sync.refresh_soon()
         self.log.info("Rich Presence enabled" if enabled else "Rich Presence paused")
-        self._update_tray()
+        self._state_changed()
 
     def uninstall(self) -> None:
         if self.args.dry_run:
@@ -220,9 +236,10 @@ class App:
             self.ui.post(self.open_console)
             return None
 
-    def _update_tray(self, menu: bool = True) -> None:
+    def _state_changed(self, menu: bool = True) -> None:
         if self._tray is not None:
             self._tray.update(menu)
+        self.ui.post(self._main_window.refresh)
 
     def _run_tray(self) -> None:
         try:
@@ -284,10 +301,12 @@ class App:
             self.log.info("Game closed, monitoring stopped")
             self.presence.on_game_stopped()
         # Title only: this runs on the watcher thread, which must not rebuild a menu that may be open.
-        self._update_tray(menu=False)
+        self._state_changed(menu=False)
 
     def _shutdown(self, watcher: threading.Thread) -> None:
         self._stop.set()
+        if self._instance is not None and not self._uninstalling:
+            self._instance.release()
         self.contribute.stop()
         self.presence.stop()
         if self._api is not None:
@@ -299,9 +318,11 @@ class App:
         if self._tray is not None:
             self._tray.stop()
         self._console.close()
-        self._presence_window.close()
+        self._main_window.close()
         with contextlib.suppress(tk.TclError):
             self._root.destroy()
 
         if self._uninstalling:
             uninstaller.remove_data()
+            if self._instance is not None:
+                self._instance.release()

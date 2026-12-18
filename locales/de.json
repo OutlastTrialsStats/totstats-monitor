@@ -18,6 +18,11 @@
   "tray.uninstall": "Deinstallieren",
   "tray.exit": "Beenden",
 
+  "window.tab_general": "Allgemein",
+  "window.tab_presence": "Discord-Status",
+  "general.features": "Funktionen",
+  "general.app": "Programm",
+
   "console.title": "Konsole",
 
   "dialog.autostart": "TOTStatsMonitor automatisch bei der Anmeldung starten?\n\nDas lässt sich jederzeit im Tray-Menü ändern.",

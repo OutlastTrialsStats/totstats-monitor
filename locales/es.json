@@ -18,6 +18,11 @@
   "tray.uninstall": "Desinstalar",
   "tray.exit": "Salir",
 
+  "window.tab_general": "General",
+  "window.tab_presence": "Estado de Discord",
+  "general.features": "Funciones",
+  "general.app": "Aplicación",
+
   "console.title": "Consola",
 
   "dialog.autostart": "¿Iniciar TOTStatsMonitor automáticamente al iniciar sesión?\n\nPuedes cambiarlo en cualquier momento desde el menú de la bandeja.",

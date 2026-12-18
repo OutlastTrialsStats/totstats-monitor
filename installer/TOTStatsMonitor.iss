@@ -79,7 +79,7 @@ Root: HKCU; Subkey: "{#RunKey}"; ValueType: string; ValueName: "{#AppName}"; \
   ValueData: """{app}\{#AppExe}"" --silent"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-Filename: "{app}\{#AppExe}"; Parameters: "--silent"; Description: "{cm:LaunchNow,{#AppName}}"; \
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchNow,{#AppName}}"; \
   Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
