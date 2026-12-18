@@ -9,6 +9,7 @@ from totstats import APP_NAME
 from totstats.shared import paths
 
 RUN_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+LABEL_KEY = "tray.autostart_windows"
 
 
 def _command() -> str:

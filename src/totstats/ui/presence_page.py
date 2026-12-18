@@ -3,20 +3,19 @@ from __future__ import annotations
 import contextlib
 import time
 import tkinter as tk
+from collections.abc import Callable
 from dataclasses import fields, replace
 from tkinter import ttk
 from typing import TYPE_CHECKING
 
 from PIL import Image, ImageTk
 
-from totstats import APP_NAME
 from totstats.presence.catalog import Catalog, TrialInfo
 from totstats.presence.render import PLACEHOLDERS, render
 from totstats.presence.state import Activity, GameState, InvasionRole
-from totstats.shared import paths
 from totstats.shared.i18n import Translator
 from totstats.shared.settings import PresenceOptions, clean_template
-from totstats.ui import graphics, theme, window_icon
+from totstats.ui import graphics, theme, widgets
 from totstats.ui.discord_card import CardText, DiscordCard
 
 if TYPE_CHECKING:
@@ -72,78 +71,29 @@ PREVIEW_ELAPSED = 754
 TOGGLES = tuple(item.name for item in fields(PresenceOptions) if item.name.startswith("show_"))
 PREVIEW_PROFILE = "preview"
 # Sizes in pixels at 100 % display scale.
-LOGO = 40
 ICON = 18
 WRAP = 360
 
 
-class PresenceWindow:
-    def __init__(self, root: tk.Tk, app: App) -> None:
-        self._root = root
+class PresencePage:
+    def __init__(
+        self, parent: ttk.Frame, app: App, palette: theme.Palette, on_done: Callable[[], None]
+    ) -> None:
+        self._parent = parent
         self._app = app
-        self._window: tk.Toplevel | None = None
-        self._tr: Translator | None = None
-        self._toggles: dict[str, tk.BooleanVar] = {}
-        self._details: tk.StringVar | None = None
-        self._state: tk.StringVar | None = None
-        self._example: tk.StringVar | None = None
-        self._card: DiscordCard | None = None
-        self._target: ttk.Entry | None = None
+        self._on_done = on_done
+        self._tr = tr = app.tr
         self._images: list[ImageTk.PhotoImage] = []
-        self._logo: Image.Image | None = None
+        self._details = tk.StringVar(master=parent)
+        self._state = tk.StringVar(master=parent)
+        self._example = tk.StringVar(master=parent, value=EXAMPLES[0][0])
+        self._toggles = {name: tk.BooleanVar(master=parent) for name in TOGGLES}
+        app.artwork.retry_failed()
 
-    def open(self) -> None:
-        if self._window is not None:
-            try:
-                self._window.deiconify()
-                self._window.lift()
-                self._window.focus_force()
-                return
-            except tk.TclError:
-                self._window = None
-        try:
-            self._build()
-        except tk.TclError:
-            self.close()
-        except Exception:
-            # Never leave a half-built, hidden window behind for the next open() to show.
-            self.close()
-            raise
-
-    @property
-    def is_open(self) -> bool:
-        return self._window is not None
-
-    def close(self) -> None:
-        window, self._window = self._window, None
-        self._card = None
-        self._target = None
-        self._images = []
-        if window is not None:
-            with contextlib.suppress(tk.TclError):
-                window.destroy()
-
-    def _build(self) -> None:
-        tr = self._tr = self._app.tr
-        palette = theme.apply(self._root)
-        self._app.artwork.retry_failed()
-        window = tk.Toplevel(self._root)
-        # Hidden while it is built, so the title bar is themed before it first appears.
-        window.withdraw()
-        self._window = window
-        self._details = tk.StringVar(master=window)
-        self._state = tk.StringVar(master=window)
-        self._example = tk.StringVar(master=window, value=EXAMPLES[0][0])
-        window.title(f"{APP_NAME} - {tr.t('customize.title')}")
-        window.protocol("WM_DELETE_WINDOW", self.close)
-        window.resizable(False, False)
-        window_icon.apply(window)
-
-        outer = ttk.Frame(window)
-        outer.pack(fill=tk.BOTH, expand=True)
-        self._build_header(outer, tr)
-
-        body = ttk.Frame(outer, padding=(20, 8, 20, 16))
+        ttk.Label(parent, text=tr.t("customize.subtitle"), style="Muted.TLabel").pack(
+            anchor="w", padx=20, pady=(12, 0)
+        )
+        body = ttk.Frame(parent, padding=(20, 8, 20, 16))
         body.pack(fill=tk.BOTH, expand=True)
         body.columnconfigure(0, weight=1, uniform="column")
         body.columnconfigure(1, weight=1, uniform="column")
@@ -154,67 +104,32 @@ class PresenceWindow:
         self._build_toggles(left, tr, palette)
         self._build_preview(right, tr, palette)
         self._build_texts(right, tr, palette)
-        self._build_footer(outer, tr, palette)
+        self._build_footer(parent, tr, palette)
 
-        self._load(self._app.settings.presence)
+        self._load(app.settings.presence)
         for var in (*self._toggles.values(), self._details, self._state, self._example):
             var.trace_add("write", self._on_change)
         self._update_preview()
-        window.bind("<Escape>", lambda _event: self.close())
-        theme.title_bar(window, palette)
-        window.deiconify()
-        window.focus_force()
 
     def _px(self, value: float) -> int:
-        return round(value * self._root.winfo_fpixels("1i") / 96.0)
+        return widgets.px(self._parent, value)
 
     def _image(self, picture: Image.Image) -> ImageTk.PhotoImage:
-        photo = ImageTk.PhotoImage(picture, master=self._window)
+        photo = ImageTk.PhotoImage(picture, master=self._parent)
         self._images.append(photo)
         return photo
 
-    def _logo_picture(self) -> Image.Image:
-        if self._logo is None:
-            try:
-                with Image.open(paths.logo_path()) as logo:
-                    self._logo = logo.convert("RGBA")
-            except OSError:
-                self._logo = Image.new("RGBA", (1, 1), (0, 0, 0, 0))
-        return self._logo
-
-    def _build_header(self, parent: ttk.Frame, tr: Translator) -> None:
-        header = ttk.Frame(parent, padding=(20, 16, 20, 0))
-        header.pack(fill=tk.X)
-        logo = self._image(graphics.fit(self._logo_picture(), self._px(LOGO)))
-        ttk.Label(header, image=logo).pack(side=tk.LEFT, padx=(0, 12))
-        titles = ttk.Frame(header)
-        titles.pack(side=tk.LEFT, fill=tk.X)
-        ttk.Label(titles, text=tr.t("customize.title"), style="Title.TLabel").pack(anchor="w")
-        ttk.Label(titles, text=tr.t("customize.subtitle"), style="Muted.TLabel").pack(anchor="w")
-
     def _build_toggles(self, parent: ttk.Frame, tr: Translator, palette: theme.Palette) -> None:
         ttk.Label(parent, text=tr.t("customize.show"), style="Section.TLabel").pack(anchor="w", pady=(0, 6))
-        card = ttk.Frame(parent, style="Card.TFrame", padding=(6, 4))
-        card.pack(fill=tk.X)
-        card.columnconfigure(1, weight=1)
-        self._toggles = {}
-        for index, name in enumerate(TOGGLES):
-            row = index * 2
-            if index:
-                divider = tk.Frame(card, height=1, bg=palette.line)
-                divider.grid(row=row - 1, column=0, columnspan=3, sticky="ew")
-            var = tk.BooleanVar(master=self._window)
-            self._toggles[name] = var
-            icon = self._image(graphics.icon(name, self._px(ICON), palette.muted))
-            icon_label = ttk.Label(card, image=icon, style="Card.TLabel")
-            icon_label.grid(row=row, column=0, padx=(8, 12), pady=10)
-            text = ttk.Label(card, text=tr.t(f"customize.{name}"), style="Card.TLabel")
-            text.grid(row=row, column=1, sticky="w")
-            switch = ttk.Checkbutton(card, variable=var, style="Card.Switch.TCheckbutton")
-            switch.grid(row=row, column=2, padx=(8, 4))
-            # The whole row toggles, like a Windows settings row.
-            for widget in (icon_label, text):
-                widget.bind("<Button-1>", lambda _event, flag=var: flag.set(not flag.get()))
+        rows = [
+            widgets.SwitchRow(
+                tr.t(f"customize.{name}"),
+                var,
+                self._image(graphics.icon(name, self._px(ICON), palette.muted)),
+            )
+            for name, var in self._toggles.items()
+        ]
+        widgets.switch_card(parent, palette, rows)
 
     def _build_preview(self, parent: ttk.Frame, tr: Translator, palette: theme.Palette) -> None:
         heading = ttk.Frame(parent)
@@ -230,7 +145,7 @@ class PresenceWindow:
         text = CardText(
             tr.t("customize.card_you"), tr.t("customize.card_online"), tr.t("customize.card_playing")
         )
-        self._card = DiscordCard(parent, palette, self._app.artwork, self._logo_picture(), text)
+        self._card = DiscordCard(parent, palette, self._app.artwork, widgets.logo(), text)
         self._card.canvas.pack(anchor="w")
 
     def _build_texts(self, parent: ttk.Frame, tr: Translator, palette: theme.Palette) -> None:
@@ -267,16 +182,14 @@ class PresenceWindow:
         ).grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
     def _build_footer(self, parent: ttk.Frame, tr: Translator, palette: theme.Palette) -> None:
-        tk.Frame(parent, height=1, bg=palette.line).pack(fill=tk.X)
-        footer = ttk.Frame(parent, padding=(20, 12))
-        footer.pack(fill=tk.X)
+        footer = widgets.footer(parent, palette)
         reset = self._image(graphics.icon("reset", self._px(14), palette.muted))
         ttk.Button(footer, text=tr.t("customize.reset"), image=reset, compound=tk.LEFT,
                    command=self._reset).pack(side=tk.LEFT)
         ttk.Button(footer, text=tr.t("customize.save"), style="Accent.TButton", width=12,
                    command=self._save).pack(side=tk.RIGHT)
         ttk.Button(footer, text=tr.t("customize.cancel"), width=12,
-                   command=self.close).pack(side=tk.RIGHT, padx=(0, 8))
+                   command=self._on_done).pack(side=tk.RIGHT, padx=(0, 8))
 
     def _set_target(self, entry: ttk.Entry) -> None:
         self._target = entry
@@ -306,14 +219,10 @@ class PresenceWindow:
         )
 
     def _on_change(self, *_args: object) -> None:
-        try:
+        with contextlib.suppress(tk.TclError):
             self._update_preview()
-        except tk.TclError:
-            self.close()
 
     def _update_preview(self) -> None:
-        if self._window is None or self._card is None:
-            return
         samples = dict(EXAMPLES)
         state = samples.get(self._example.get(), EXAMPLES[0][1])
         now = time.time()
@@ -329,5 +238,5 @@ class PresenceWindow:
 
     def _save(self) -> None:
         options = self._options()
-        self.close()
+        self._on_done()
         self._app.apply_presence_options(options)

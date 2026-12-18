@@ -10,7 +10,9 @@ from totstats.shared import paths
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog=APP_NAME, description="Companion app for outlasttrialsstats.com.")
     parser.add_argument(
-        "--silent", action="store_true", help="run without console output; used by the autostart entry"
+        "--silent",
+        action="store_true",
+        help="started by the autostart entry: no console output and no window",
     )
     parser.add_argument(
         "--logs-dir",
@@ -37,6 +39,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--version", action="version", version=f"{APP_NAME} {__version__}")
     args = parser.parse_args(argv)
 
+    instance = None
+    if not args.dry_run:
+        from totstats.shared.single_instance import SingleInstance
+
+        instance = SingleInstance()
+        if not instance.acquire():
+            if not args.silent:
+                instance.notify_running()
+            return 0
+
     if paths.is_windows():
         from totstats.shared import windows
 
@@ -44,7 +56,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     from totstats.app import App
 
-    return App(args).run()
+    return App(args, instance).run()
 
 
 if __name__ == "__main__":

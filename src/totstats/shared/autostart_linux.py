@@ -6,6 +6,7 @@ from totstats import APP_NAME
 from totstats.shared import paths
 
 FILE_NAME = "totstatsmonitor.desktop"
+LABEL_KEY = "tray.autostart_login"
 
 
 def desktop_file() -> Path:

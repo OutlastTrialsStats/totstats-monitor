@@ -10,7 +10,9 @@ import pystray
 from PIL import Image, ImageDraw
 
 from totstats import APP_NAME
-from totstats.shared import autostart, paths
+from totstats.shared import paths
+from totstats.shared.i18n import AUTO
+from totstats.ui.main_window import PRESENCE
 
 if TYPE_CHECKING:
     from totstats.app import App
@@ -48,10 +50,8 @@ if sys.platform == "win32":
             if not self._icon_handle:
                 super()._assert_icon_handle()
 
-    AUTOSTART_KEY = "tray.autostart_windows"
 else:
     _Icon = _LockedIcon
-    AUTOSTART_KEY = "tray.autostart_login"
 
 
 class TrayIcon:
@@ -82,22 +82,15 @@ class TrayIcon:
         # Evaluated whenever pystray builds the menu, so a language switch only needs update_menu().
         return lambda _item: self._app.tr.t(key)
 
-    def _language_checked(self, code: str) -> bool:
-        # The setting may be "de-DE" or unknown; tick the language actually in use.
-        setting = self._app.settings.language
-        if code == "auto" or setting == "auto":
-            return code == setting
-        return code == self._app.tr.code
-
     def _language_menu(self) -> pystray.Menu:
         app = self._app
-        choices = {"auto": None, **app.locales.available()}
+        choices = {AUTO: None, **app.locales.available()}
 
         def item(code: str, name: str | None) -> pystray.MenuItem:
             return pystray.MenuItem(
                 name or self._text("tray.language_auto"),
                 self._post(lambda: app.set_language(code)),
-                checked=lambda _item: self._language_checked(code),
+                checked=lambda _item: app.language_in_use() == code,
                 radio=True,
             )
 
@@ -110,21 +103,14 @@ class TrayIcon:
                 lambda _item: app.tr.t("tray.status", status=app.status_text()), None, enabled=False
             ),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem(
-                self._text("tray.contribute"),
-                self._post(app.toggle_contribute),
-                checked=lambda _item: app.settings.features.contribute,
+            *(
+                pystray.MenuItem(
+                    self._text(key), self._post(toggle), checked=lambda _item, is_on=is_on: is_on()
+                )
+                for key, is_on, toggle in app.switches()
             ),
             pystray.MenuItem(
-                self._text("tray.presence"),
-                self._post(app.toggle_presence),
-                checked=lambda _item: app.settings.features.presence,
-            ),
-            pystray.MenuItem(self._text("tray.presence_customize"), self._post(app.open_presence_settings)),
-            pystray.MenuItem(
-                self._text(AUTOSTART_KEY),
-                self._post(app.toggle_autostart),
-                checked=lambda _item: autostart.is_enabled(),
+                self._text("tray.presence_customize"), lambda _icon, _item: app.show_window(PRESENCE)
             ),
             pystray.MenuItem(self._text("tray.language"), self._language_menu()),
             pystray.Menu.SEPARATOR,

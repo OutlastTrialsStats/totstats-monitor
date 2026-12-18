@@ -104,7 +104,7 @@ tray menu. The new language appears there automatically.
 The source files are the SVGs in `doc/branding/`. Everything the app, the installer and the README
 use is rendered from them: run `python tools/make_assets.py` after changing one. It needs a Chrome,
 Chromium or Edge installation to render the SVGs and writes `assets/icon.ico`, `assets/logo.png`,
-`installer/wizard-small.bmp`, `doc/banner.png` and `doc/social-preview.png`. The last one is the
+the setup wizard images in `installer/img/`, `doc/banner.png` and `doc/social-preview.png`. The last one is the
 GitHub social preview and is uploaded by hand under the repository settings.
 
 ## Commit messages

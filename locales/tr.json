@@ -18,6 +18,11 @@
   "tray.uninstall": "Kaldır",
   "tray.exit": "Çıkış",
 
+  "window.tab_general": "Genel",
+  "window.tab_presence": "Discord durumu",
+  "general.features": "Özellikler",
+  "general.app": "Uygulama",
+
   "console.title": "Konsol",
 
   "dialog.autostart": "TOTStatsMonitor oturum açtığında otomatik olarak başlatılsın mı?\n\nBunu istediğin zaman tepsi menüsünden değiştirebilirsin.",

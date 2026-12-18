@@ -25,8 +25,16 @@ SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 Compression=lzma2
 SolidCompression=yes
+#if Ver >= EncodeVer(6,6,0)
+WizardStyle=modern dark
+#else
 WizardStyle=modern
-WizardSmallImageFile=wizard-small.bmp
+#endif
+WizardImageFile=img\wizard-100.bmp,img\wizard-125.bmp,img\wizard-150.bmp,img\wizard-175.bmp,img\wizard-200.bmp,img\wizard-250.bmp
+WizardSmallImageFile=img\wizard-small-100.bmp,img\wizard-small-125.bmp,img\wizard-small-150.bmp,img\wizard-small-175.bmp,img\wizard-small-200.bmp,img\wizard-small-250.bmp
+WizardImageStretch=no
+WizardImageBackColor=$120E0D
+DisableWelcomePage=no
 VersionInfoVersion={#AppVersion}
 ; Ask only when the Windows UI language matches none of the languages below.
 ShowLanguageDialog=auto
@@ -71,7 +79,7 @@ Root: HKCU; Subkey: "{#RunKey}"; ValueType: string; ValueName: "{#AppName}"; \
   ValueData: """{app}\{#AppExe}"" --silent"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-Filename: "{app}\{#AppExe}"; Parameters: "--silent"; Description: "{cm:LaunchNow,{#AppName}}"; \
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchNow,{#AppName}}"; \
   Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
